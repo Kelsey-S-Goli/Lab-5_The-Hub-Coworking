@@ -1,0 +1,154 @@
+erDiagram
+    %% =====================================================================
+    %% The Hub Coworking - LOGICAL ERD
+    %% Every entity with attributes and keys (PK, FK, UK), in 3NF.
+    %% Types are generic; PostgreSQL types come in the physical DDL.
+    %% Changes from the conceptual model:
+    %%   PLAN - FEATURE many-to-many resolved into the junction PLAN_FEATURE.
+    %%   CHANGE_RECORD becomes AUDIT_LOG, one generic table filled by triggers.
+    %% Rules the DDL will enforce:
+    %%   R1 BOOKING: no two active bookings overlap for the same resource.
+    %%   R2 BOOKING: start_at and end_at on whole hours, end_at after start_at.
+    %%   R3 MEMBERSHIP: no overlapping memberships for one member.
+    %%   R4 PLAN_TERMS: no overlapping price versions for one plan.
+    %%   R5 MEMBER: email unique regardless of case.
+    %%   R6 INVOICE: total not stored, derived from INVOICE_LINE.
+    %% =====================================================================
+
+    %% ---------- Entities ----------
+    COMPANY {
+        int       company_id   PK
+        string    name         UK  "trading name, e.g. Volta Labs"
+        timestamp created_at
+    }
+
+    MEMBER {
+        int       member_id    PK
+        string    first_name
+        string    last_name
+        string    email        UK  "unique, case-insensitive (R5)"
+        string    phone            "nullable"
+        int       company_id   FK  "nullable: freelancers have no company"
+        date      joined_on
+        string    status           "ACTIVE | SUSPENDED | LEFT"
+    }
+
+    STAFF {
+        int       staff_id     PK
+        string    full_name
+        string    email        UK
+        string    role             "MANAGER | FRONT_DESK | SYSTEM"
+        boolean   is_active
+    }
+
+    PLAN {
+        int       plan_id      PK
+        string    code         UK  "FLEX | RESIDENT | STUDIO | VIRTUAL_OFFICE"
+        string    name
+        string    description      "nullable"
+        boolean   is_active        "retired plans kept for history"
+    }
+
+    PLAN_TERMS {
+        int       plan_terms_id       PK
+        int       plan_id             FK
+        decimal   monthly_fee             "GHS"
+        int       included_room_hours     "per calendar month"
+        decimal   extra_room_hour_fee     "GHS per hour over allowance"
+        date      valid_from
+        date      valid_to                "nullable = still current; no overlap per plan (R4)"
+        int       set_by_staff_id     FK  "who changed the price"
+        timestamp set_at                  "when the price was changed"
+    }
+
+    FEATURE {
+        int       feature_id   PK
+        string    code         UK  "DESK_ACCESS | MEETING_ROOMS | BUSINESS_ADDRESS | MAIL_HANDLING"
+        string    description
+    }
+
+    PLAN_FEATURE {
+        int       plan_id      PK, FK
+        int       feature_id   PK, FK
+    }
+
+    MEMBERSHIP {
+        int       membership_id        PK
+        int       member_id            FK
+        int       plan_id              FK
+        date      start_date
+        date      end_date                 "nullable = current plan; no overlap per member (R3)"
+        int       created_by_staff_id  FK  "who moved the member onto this plan"
+        timestamp created_at
+    }
+
+    RESOURCE {
+        int       resource_id    PK
+        string    name           UK  "Room A, Desk 1, ..."
+        string    resource_type      "ROOM | DESK"
+        int       capacity           "seats"
+        boolean   is_active
+    }
+
+    BOOKING {
+        int       booking_id           PK
+        int       member_id            FK
+        int       resource_id          FK
+        timestamp start_at                 "whole hour (R2)"
+        timestamp end_at                   "whole hour, > start_at; no overlap per resource (R1)"
+        string    status                   "CONFIRMED | CANCELLED"
+        int       created_by_staff_id  FK
+        timestamp created_at
+    }
+
+    INVOICE {
+        int       invoice_id           PK
+        string    invoice_number       UK  "INV-001 ..."
+        int       membership_id        FK  "the plan the member was on when it was raised"
+        date      period_start             "billing month, e.g. 2025-01-01"
+        date      period_end
+        date      issued_on
+        date      due_on
+        string    status                   "DRAFT | ISSUED | PAID | VOID"
+        int       issued_by_staff_id   FK
+    }
+
+    INVOICE_LINE {
+        int       invoice_line_id  PK
+        int       invoice_id       FK
+        int       line_no              "UK together with invoice_id"
+        string    line_type            "MEMBERSHIP_FEE | EXTRA_ROOM_HOURS | ADJUSTMENT"
+        string    description
+        decimal   quantity
+        decimal   unit_price           "price charged at the time, frozen"
+    }
+
+    AUDIT_LOG {
+        bigint    audit_id         PK
+        string    table_name           "booking, plan_terms, membership, invoice, ..."
+        string    row_pk               "PK of the changed row"
+        string    action               "INSERT | UPDATE | DELETE"
+        json      old_values           "nullable on INSERT"
+        json      new_values           "nullable on DELETE"
+        int       changed_by_staff_id  FK
+        timestamp changed_at
+    }
+
+    %% ---------- Core relationships ----------
+    COMPANY      |o--o{ MEMBER        : "employs"
+    MEMBER       ||--|{ MEMBERSHIP    : "holds"
+    PLAN         ||--o{ MEMBERSHIP    : "taken up as"
+    PLAN         ||--|{ PLAN_TERMS    : "priced by"
+    PLAN         ||--o{ PLAN_FEATURE  : "has"
+    FEATURE      ||--o{ PLAN_FEATURE  : "belongs to"
+    MEMBER       ||--o{ BOOKING       : "makes"
+    RESOURCE     ||--o{ BOOKING       : "reserved by"
+    MEMBERSHIP   ||--o{ INVOICE       : "billed through"
+    INVOICE      ||--|{ INVOICE_LINE  : "itemised by"
+
+    %% ---------- Who changed what (audit) ----------
+    STAFF        ||--o{ PLAN_TERMS    : "sets"
+    STAFF        ||--o{ MEMBERSHIP    : "records"
+    STAFF        ||--o{ BOOKING       : "creates"
+    STAFF        ||--o{ INVOICE       : "issues"
+    STAFF        ||--o{ AUDIT_LOG     : "is recorded in"

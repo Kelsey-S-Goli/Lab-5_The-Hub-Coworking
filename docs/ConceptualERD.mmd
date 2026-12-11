@@ -1,0 +1,37 @@
+---
+config:
+  layout: dagre
+---
+erDiagram
+    %% =====================================================================
+    %% The Hub Coworking - CONCEPTUAL ERD
+    %% Business things and how they relate, in the business's own words.
+    %% No attributes, keys or data types. Many-to-many links (PLAN - FEATURE)
+    %% are shown as they are; the logical model resolves them.
+    %% Crow's foot: || exactly one, o| zero or one, }| one or more, o{ zero or more
+    %% Free-form notes are left out on purpose (see ambiguity log N1).
+    %% =====================================================================
+
+    %% ---------- Who ----------
+    COMPANY       |o--o{ MEMBER        : "employs"
+    STAFF         ||--o{ CHANGE_RECORD : "makes"
+
+    %% ---------- What a member pays for (with history) ----------
+    MEMBER        ||--|{ MEMBERSHIP    : "holds over time"
+    PLAN          ||--o{ MEMBERSHIP    : "is taken up as"
+    PLAN          ||--|{ PLAN_TERMS    : "is priced by (over time)"
+    PLAN          }o--o{ FEATURE       : "includes"
+
+    %% ---------- What a member uses ----------
+    MEMBER        ||--o{ BOOKING       : "makes"
+    RESOURCE      ||--o{ BOOKING       : "is reserved by"
+
+    %% ---------- What a member is charged ----------
+    MEMBERSHIP    ||--o{ INVOICE       : "is billed through"
+    INVOICE       ||--|{ INVOICE_LINE  : "is itemised by"
+
+    %% ---------- Who changed what, and when ----------
+    BOOKING       ||--o{ CHANGE_RECORD : "has changes logged in"
+    PLAN_TERMS    ||--o{ CHANGE_RECORD : "has changes logged in"
+    MEMBERSHIP    ||--o{ CHANGE_RECORD : "has changes logged in"
+    INVOICE       ||--o{ CHANGE_RECORD : "has changes logged in"
