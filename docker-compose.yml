@@ -5,10 +5,13 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cha}   # set your own in .env
+      # No default: startup fails with this message if .env does not set it.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example)}
       POSTGRES_DB: ${POSTGRES_DB:-hub_coworking}          # created on first start
     ports:
-      - "5433:5432"                      # 5433 on your machine, to avoid the company install on 5432
+      # 5433 by default, to avoid the company install on 5432. The Java code
+      # reads the same POSTGRES_PORT from .env, so the two cannot drift apart.
+      - "${POSTGRES_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql       # PostgreSQL 18+ keeps its data under this path
       - ./data:/data:ro                  # raw CSVs, read-only, for \copy loads
@@ -20,7 +23,7 @@ services:
       retries: 10
 
 # pgAdmin is not included: use the pgAdmin 4 installed on your machine and
-# connect to localhost:5433, database hub_coworking.
+# connect to localhost:<POSTGRES_PORT> (5433 by default), database hub_coworking.
 
 volumes:
   pgdata:

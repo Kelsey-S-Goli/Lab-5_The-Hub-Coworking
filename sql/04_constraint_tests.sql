@@ -5,7 +5,8 @@
 --
 -- Run after 03_seed.sql:
 --   docker exec -i hub-postgres psql -U postgres -d hub_coworking -f /sql/04_constraint_tests.sql
--- Each line of output reads PASS (refused as expected) or FAIL.
+-- Each line of output reads PASS (refused as expected) or FAIL; the script
+-- exits with an error if any test fails.
 -- =====================================================================
 SET search_path TO hub, public;
 SELECT FROM set_config('hub.staff_id', (SELECT staff_id FROM staff WHERE role = 'MANAGER')::text, false);
@@ -13,6 +14,13 @@ SELECT FROM set_config('hub.staff_id', (SELECT staff_id FROM staff WHERE role = 
 CREATE TEMP TABLE test_result (test text, outcome text);
 
 -- Runs one statement that should be refused; records PASS or FAIL.
+--
+-- How the undo works: if the statement is (wrongly) accepted, we raise our
+-- own error with the made-up SQLSTATE 'ZZ001' to roll the change back. A
+-- private code is needed because the schema's triggers raise the generic
+-- code P0001 for real refusals, and those must be counted as PASS. The
+-- outcome is kept in a variable, not a table row, because the rollback
+-- would undo a row written inside the block.
 CREATE FUNCTION pg_temp.expect_refusal(p_test text, p_sql text) RETURNS void
 LANGUAGE plpgsql AS
 $$
@@ -123,3 +131,18 @@ BEGIN
 END $$;
 
 SELECT test, outcome FROM test_result;
+
+-- Make the run itself fail (non-zero exit with ON_ERROR_STOP) if any test
+-- did not pass, so a broken rule cannot go unnoticed in a long output.
+DO $$
+DECLARE
+    v_failed text;
+BEGIN
+    SELECT string_agg(test, '; ') INTO v_failed
+    FROM   test_result
+    WHERE  outcome NOT LIKE 'PASS%';
+    IF v_failed IS NOT NULL THEN
+        RAISE EXCEPTION 'Constraint tests failed: %', v_failed;
+    END IF;
+    RAISE NOTICE 'All % constraint tests passed', (SELECT count(*) FROM test_result);
+END $$;
