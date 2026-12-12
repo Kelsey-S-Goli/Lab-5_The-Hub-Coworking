@@ -40,7 +40,9 @@ public class BookingDao {
              PreparedStatement ps = conn.prepareStatement(sql)) {
             bindFields(ps, b);
             try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
+                if (!rs.next()) {
+                    throw new DataAccessException("Booking insert returned no id");
+                }
                 return b.withId(rs.getInt("booking_id"));
             }
         } catch (SQLException e) {
@@ -61,15 +63,19 @@ public class BookingDao {
         }
     }
 
-    /** A member's bookings starting in [from, to), oldest first. */
-    public List<Booking> findByMember(int memberId, OffsetDateTime from, OffsetDateTime to) {
+    /**
+     * A member's bookings that overlap the window [from, to), oldest first.
+     * A booking counts if any part of it falls inside the window, so one that
+     * starts before {@code from} but runs into it is included.
+     */
+    public List<Booking> findByMemberOverlapping(int memberId, OffsetDateTime from, OffsetDateTime to) {
         String sql = "SELECT " + COLUMNS + " FROM booking "
-                   + "WHERE member_id = ? AND start_at >= ? AND start_at < ? ORDER BY start_at";
+                   + "WHERE member_id = ? AND start_at < ? AND end_at > ? ORDER BY start_at";
         try (Connection conn = db.connect();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, memberId);
-            ps.setObject(2, from);
-            ps.setObject(3, to);
+            ps.setObject(2, to);
+            ps.setObject(3, from);
             try (ResultSet rs = ps.executeQuery()) {
                 List<Booking> bookings = new ArrayList<>();
                 while (rs.next()) {

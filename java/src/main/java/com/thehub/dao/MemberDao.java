@@ -40,11 +40,13 @@ public class MemberDao {
              PreparedStatement ps = conn.prepareStatement(sql)) {
             bindFields(ps, m);
             try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
+                if (!rs.next()) {
+                    throw new DataAccessException("Member insert returned no id");
+                }
                 return m.withId(rs.getInt("member_id"));
             }
         } catch (SQLException e) {
-            throw new DataAccessException("Could not create member " + m.email(), e);
+            throw new DataAccessException("Could not create member", e);
         }
     }
 
@@ -52,7 +54,14 @@ public class MemberDao {
         return findOne("SELECT " + COLUMNS + " FROM member WHERE member_id = ?", memberId);
     }
 
-    /** Email lookup ignores case, like the database's unique rule. */
+    /**
+     * Email lookup ignores case, like the database's unique rule.
+     *
+     * <p>The {@code ::citext} cast is required, not decoration: the driver
+     * sends the parameter as varchar, and {@code citext = varchar} resolves to
+     * a case-sensitive text comparison. Without the cast, looking up
+     * "LINDA@owusuco.com" finds nobody.
+     */
     public Optional<Member> findByEmail(String email) {
         return findOne("SELECT " + COLUMNS + " FROM member WHERE email = ?::citext", email);
     }
@@ -114,7 +123,7 @@ public class MemberDao {
                 return rs.next() ? Optional.of(map(rs)) : Optional.empty();
             }
         } catch (SQLException e) {
-            throw new DataAccessException("Could not read member " + key, e);
+            throw new DataAccessException("Could not read member", e);
         }
     }
 
